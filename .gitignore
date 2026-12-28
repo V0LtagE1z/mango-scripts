@@ -1,0 +1,23 @@
+# Python cache and bytecode
+__pycache__/
+*.py[cod]
+
+# Local backups created before deployment
+*.backup
+*.backup-*
+
+# Editor and OS files
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Runtime state (never tracked)
+mango-idle-original-profile
+mango-idle-active
+gamemode-ppd-active
+mango-idle-manual
+gamemode-ppd-manual
+mango-screensaver.pid
+mango-idle-manager.lock
+mango-power-profile.lock

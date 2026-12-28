@@ -1,0 +1,29 @@
+#!/bin/sh
+set -eu
+
+SAVER="$HOME/.local/bin/mango-screensaver"
+POWER="$HOME/.local/bin/mango-idle-power"
+OUTPUT="DP-1"
+RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+LOCKFILE="$RUNTIME_DIR/mango-idle-manager.lock"
+GAME_ACTIVE="$RUNTIME_DIR/gamemode-ppd-active"
+
+for cmd in swayidle wlopm systemctl flock powerprofilesctl; do
+    command -v "$cmd" >/dev/null 2>&1 || exit 1
+done
+
+[ -x "$SAVER" ] || exit 1
+[ -x "$POWER" ] || exit 1
+
+exec 9>"$LOCKFILE"
+if ! flock -n 9; then exit 0; fi
+
+# GameMode creates gamemode-ppd-active while a game session is active.
+# Guard every idle action so games do not start the saver, turn off the
+# display, or suspend the machine. Wake events reset swayidle after GameMode ends.
+exec swayidle -w -C /dev/null \
+    timeout 300 "[ -e '$GAME_ACTIVE' ] || { '$POWER' enter && '$SAVER' start; }" resume "$SAVER stop; $POWER restore" \
+    timeout 1200 "[ -e '$GAME_ACTIVE' ] || { '$SAVER' stop; wlopm --off '$OUTPUT'; }" resume "wlopm --on '$OUTPUT'; $SAVER stop; $POWER restore" \
+    timeout 1800 "[ -e '$GAME_ACTIVE' ] || { '$POWER' restore; systemctl suspend --no-block; }" \
+    before-sleep "$SAVER stop; $POWER restore" \
+    after-resume "wlopm --on '$OUTPUT'; $SAVER stop; $POWER restore"

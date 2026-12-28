@@ -1,0 +1,40 @@
+#!/bin/sh
+set -eu
+
+PROFILE="$HOME/.local/bin/gamemode-ppd-profile"
+SAVER="$HOME/.local/bin/mango-screensaver"
+OUTPUT="DP-1"
+YDOTOOL="/usr/bin/ydotool"
+
+send_wakeup() {
+    if ! "$YDOTOOL" key 143:1 143:0; then
+        logger -t mango-game-session "Não foi possível enviar KEY_WAKEUP pelo ydotool." 2>/dev/null || :
+    fi
+}
+
+[ -x "$PROFILE" ] || exit 1
+[ -x "$SAVER" ] || exit 1
+[ -x "$YDOTOOL" ] || exit 1
+
+case "${1:-}" in
+    start)
+        # gamemode-ppd-profile creates gamemode-ppd-active. The idle manager
+        # checks that same flag before running its idle actions.
+        "$PROFILE" start
+        "$SAVER" stop || :
+        wlopm --on "$OUTPUT" || :
+        send_wakeup
+        ;;
+    end)
+        # Keep the GameMode flag present while waking swayidle. This resets
+        # its timers and runs the normal resume handlers before the flag clears.
+        "$SAVER" stop || :
+        wlopm --on "$OUTPUT" || :
+        send_wakeup
+        "$PROFILE" end
+        ;;
+    *)
+        printf 'Uso: %s {start|end}\n' "$0" >&2
+        exit 2
+        ;;
+esac

@@ -1,0 +1,112 @@
+#!/bin/sh
+set -eu
+
+PPD="/usr/bin/powerprofilesctl"
+
+RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+
+GAME_STATE="$RUNTIME_DIR/gamemode-ppd-profile"
+GAME_ACTIVE="$RUNTIME_DIR/gamemode-ppd-active"
+GAME_MANUAL="$RUNTIME_DIR/gamemode-ppd-manual"
+
+IDLE_STATE="$RUNTIME_DIR/mango-idle-original-profile"
+IDLE_ACTIVE="$RUNTIME_DIR/mango-idle-active"
+IDLE_MANUAL="$RUNTIME_DIR/mango-idle-manual"
+
+LOCK="$RUNTIME_DIR/mango-power-profile.lock"
+
+validate_profile() {
+    case "$1" in
+        balanced|power-saver|performance) return 0 ;;
+        *)
+            printf "Perfil PPD inválido: %s\n" "$1" >&2
+            return 1
+            ;;
+    esac
+}
+
+write_state() {
+    state_path="$1"
+    state_value="$2"
+
+    printf '%s\n' "$state_value" > "$state_path.tmp"
+    mv -f "$state_path.tmp" "$state_path"
+}
+
+read_state() {
+    state_path="$1"
+    state_value=""
+
+    IFS= read -r state_value < "$state_path" || :
+
+    validate_profile "$state_value"
+    printf '%s\n' "$state_value"
+}
+
+[ -x "$PPD" ] || exit 1
+command -v flock >/dev/null 2>&1 || exit 1
+
+umask 077
+
+exec 9>"$LOCK"
+flock -x 9
+
+case "${1:-}" in
+    start)
+        if [ -e "$GAME_ACTIVE" ] && [ -s "$GAME_STATE" ]; then
+            exit 0
+        fi
+
+        profile="$("$PPD" get)"
+        validate_profile "$profile"
+
+        write_state "$GAME_STATE" "$profile"
+
+        rm -f "$GAME_MANUAL"
+        : > "$GAME_ACTIVE"
+
+        if ! "$PPD" set performance; then
+            rm -f \
+                "$GAME_STATE" \
+                "$GAME_STATE.tmp" \
+                "$GAME_ACTIVE" \
+                "$GAME_MANUAL"
+            exit 1
+        fi
+        ;;
+
+    end)
+        if [ -s "$GAME_STATE" ]; then
+            saved_profile="$(read_state "$GAME_STATE")"
+            current="$("$PPD" get)"
+
+            # Uma escolha explícita do usuário prevalece.
+            if [ ! -e "$GAME_MANUAL" ] \
+                && [ "$current" = "performance" ]; then
+
+                if [ -e "$IDLE_ACTIVE" ] && [ ! -e "$IDLE_MANUAL" ]; then
+                    # O jogo terminou, mas o computador continua inativo.
+                    # Preservar o perfil original para a retomada.
+                    if [ ! -s "$IDLE_STATE" ]; then
+                        write_state "$IDLE_STATE" "$saved_profile"
+                    fi
+
+                    "$PPD" set power-saver
+                else
+                    "$PPD" set "$saved_profile"
+                fi
+            fi
+        fi
+
+        rm -f \
+            "$GAME_STATE" \
+            "$GAME_STATE.tmp" \
+            "$GAME_ACTIVE" \
+            "$GAME_MANUAL"
+        ;;
+
+    *)
+        printf "Uso: %s {start|end}\n" "$0" >&2
+        exit 2
+        ;;
+esac

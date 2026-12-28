@@ -1,0 +1,44 @@
+#!/bin/sh
+set -eu
+
+VIDEO="/home/gustavo/Videos/Screensavers/Screensaver 1.mp4"
+RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+PIDFILE="$RUNTIME_DIR/mango-screensaver.pid"
+
+is_our_process() {
+    pid="${1:-}"
+    case "$pid" in ""|*[!0-9]*) return 1 ;; esac
+    [ -r "/proc/$pid/cmdline" ] || return 1
+    tr "\000" "\n" < "/proc/$pid/cmdline" | grep -Fqx -- "$VIDEO" || return 1
+    tr "\000" "\n" < "/proc/$pid/cmdline" | grep -Fqx -- "--title=Mango Screensaver"
+}
+
+case "${1:-}" in
+    start)
+        [ -r "$VIDEO" ] || exit 1
+        if [ -f "$PIDFILE" ]; then
+            pid=""
+            IFS= read -r pid < "$PIDFILE" || :
+            if is_our_process "$pid"; then exit 0; fi
+        fi
+        rm -f "$PIDFILE"
+        mpv --title="Mango Screensaver" --no-terminal --fullscreen --loop-file=inf --no-audio --no-osc --no-osd-bar --cursor-autohide=always --stop-screensaver=no "$VIDEO" >/dev/null 2>&1 </dev/null &
+        pid=$!
+        printf "%s\n" "$pid" > "$PIDFILE"
+        ;;
+    stop)
+        pid=""
+        if [ -f "$PIDFILE" ]; then IFS= read -r pid < "$PIDFILE" || :; fi
+        if is_our_process "$pid"; then
+            kill -TERM "$pid" 2>/dev/null || :
+            i=0
+            while is_our_process "$pid" && [ "$i" -lt 30 ]; do
+                sleep 0.1
+                i=$((i + 1))
+            done
+            if is_our_process "$pid"; then kill -KILL "$pid" 2>/dev/null || :; fi
+        fi
+        rm -f "$PIDFILE"
+        ;;
+    *) printf "Use: mango-screensaver start|stop\n" >&2; exit 2 ;;
+esac

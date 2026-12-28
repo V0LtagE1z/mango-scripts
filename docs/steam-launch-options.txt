@@ -1,0 +1,1 @@
+systemd-inhibit --what=sleep --mode=block --why="Jogo em execução" gamemoderun %command%

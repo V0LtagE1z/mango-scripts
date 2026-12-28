@@ -1,0 +1,132 @@
+#!/bin/sh
+set -eu
+
+PPD="/usr/bin/powerprofilesctl"
+
+RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+
+IDLE_STATE="$RUNTIME_DIR/mango-idle-original-profile"
+IDLE_ACTIVE="$RUNTIME_DIR/mango-idle-active"
+IDLE_MANUAL="$RUNTIME_DIR/mango-idle-manual"
+
+GAME_STATE="$RUNTIME_DIR/gamemode-ppd-profile"
+GAME_ACTIVE="$RUNTIME_DIR/gamemode-ppd-active"
+GAME_MANUAL="$RUNTIME_DIR/gamemode-ppd-manual"
+
+LOCK="$RUNTIME_DIR/mango-power-profile.lock"
+
+validate_profile() {
+    case "$1" in
+        balanced|power-saver|performance) return 0 ;;
+        *)
+            printf "Perfil PPD inválido: %s\n" "$1" >&2
+            return 1
+            ;;
+    esac
+}
+
+write_state() {
+    state_path="$1"
+    state_value="$2"
+
+    printf '%s\n' "$state_value" > "$state_path.tmp"
+    mv -f "$state_path.tmp" "$state_path"
+}
+
+read_state() {
+    state_path="$1"
+    state_value=""
+
+    IFS= read -r state_value < "$state_path" || :
+
+    validate_profile "$state_value"
+    printf '%s\n' "$state_value"
+}
+
+[ -x "$PPD" ] || exit 1
+command -v flock >/dev/null 2>&1 || exit 1
+
+umask 077
+
+exec 9>"$LOCK"
+flock -x 9
+
+case "${1:-}" in
+    enter)
+        if [ ! -e "$IDLE_ACTIVE" ]; then
+            : > "$IDLE_ACTIVE"
+            rm -f "$IDLE_MANUAL"
+        fi
+
+        # GameMode já controla o perfil.
+        if [ -e "$GAME_ACTIVE" ]; then
+            exit 0
+        fi
+
+        if [ ! -s "$IDLE_STATE" ]; then
+            profile="$("$PPD" get)"
+            validate_profile "$profile"
+            write_state "$IDLE_STATE" "$profile"
+        fi
+
+        # Não sobrescrever uma escolha manual.
+        if [ ! -e "$IDLE_MANUAL" ]; then
+            current="$("$PPD" get)"
+
+            if [ "$current" != "power-saver" ]; then
+                "$PPD" set power-saver
+            fi
+        fi
+        ;;
+
+    restore)
+        if [ -e "$GAME_ACTIVE" ]; then
+            # A inatividade terminou durante um jogo.
+            # Transferir o perfil original ao GameMode.
+            if [ -s "$IDLE_STATE" ] \
+                && [ ! -e "$IDLE_MANUAL" ] \
+                && [ ! -e "$GAME_MANUAL" ] \
+                && [ -s "$GAME_STATE" ]; then
+
+                idle_profile="$(read_state "$IDLE_STATE")"
+                write_state "$GAME_STATE" "$idle_profile"
+            fi
+
+        elif [ -s "$IDLE_STATE" ] && [ ! -e "$IDLE_MANUAL" ]; then
+            idle_profile="$(read_state "$IDLE_STATE")"
+            current="$("$PPD" get)"
+
+            # Só restaurar se o perfil ainda for o imposto pelo idle.
+            if [ "$current" = "power-saver" ]; then
+                "$PPD" set "$idle_profile"
+            fi
+        fi
+
+        rm -f \
+            "$IDLE_STATE" \
+            "$IDLE_STATE.tmp" \
+            "$IDLE_ACTIVE" \
+            "$IDLE_MANUAL"
+        ;;
+
+    manual)
+        profile="${2:-}"
+        validate_profile "$profile"
+
+        # A alteração manual é feita sob o mesmo bloqueio.
+        "$PPD" set "$profile"
+
+        if [ -e "$GAME_ACTIVE" ]; then
+            : > "$GAME_MANUAL"
+        fi
+
+        if [ -e "$IDLE_ACTIVE" ] || [ -s "$IDLE_STATE" ]; then
+            : > "$IDLE_MANUAL"
+        fi
+        ;;
+
+    *)
+        echo "Uso: $0 {enter|restore|manual perfil}" >&2
+        exit 2
+        ;;
+esac

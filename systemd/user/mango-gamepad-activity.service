@@ -1,0 +1,14 @@
+[Unit]
+Description=Mango Gamepad Activity Monitor
+Wants=ydotool.service
+After=ydotool.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python %h/.local/bin/mango-gamepad-activity.py
+Restart=always
+RestartSec=3
+Environment=YDOTOOL_SOCKET=%t/.ydotool_socket
+
+[Install]
+WantedBy=default.target
