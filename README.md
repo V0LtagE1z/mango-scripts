@@ -1,8 +1,8 @@
 # mango-scripts
 
-Scripts pessoais para automação do MangoWC: gerenciamento de inatividade, protetor de tela, perfis de energia, GameMode e atividade de controle Xbox.
+Scripts para automação do [MangoWC](https://mangowm.github.io): gerenciamento de inatividade, protetor de tela, perfis de energia, GameMode e atividade de controle Xbox.
 
-Este repositório é separado do repositório que contém o `config.conf` do MangoWC e do repositório da interface Quickshell (`quickshell-mango`). O `config.conf` permanece no repositório de configuração; este projeto fornece os executáveis chamados por ele.
+Este repositório é separado do repositório [Minhas-Paradas](https://github.com/V0LtagE1z/Minhas-Paradas) que contém a minha [config.conf](https://github.com/V0LtagE1z/Minhas-Paradas/blob/main/config.conf) do MangoWC e do repositório [quickshell-mango](https://github.com/V0LtagE1z/quickshell-mango) que contém as minhas personalizações da interface [Quickshell](https://quickshell.org).
 
 ## Estrutura
 
@@ -29,11 +29,11 @@ mango-scripts/
 
 O `mango-idle-manager` inicia o `swayidle` com os seguintes tempos:
 
-| Tempo sem atividade | Ação |
-|---:|---|
-| 5 minutos | Inicia o vídeo de protetor de tela e aplica o perfil de economia de energia. |
-| 20 minutos | Desliga a saída `DP-1`. |
-| 30 minutos | Solicita suspensão pelo systemd. |
+| Tempo sem atividade | Ação                                                                         |
+| ------------------: | ---------------------------------------------------------------------------- |
+|           5 minutos | Inicia o vídeo de protetor de tela e aplica o perfil de economia de energia. |
+|          20 minutos | Desliga a saída `DP-1`.                                                      |
+|          30 minutos | Solicita suspensão pelo systemd.                                             |
 
 Atividade de teclado/mouse e eventos sintéticos `KEY_WAKEUP` reiniciam os temporizadores do `swayidle`.
 
@@ -152,6 +152,8 @@ Backups criados antes de atualizações devem permanecer fora do repositório; o
 
 ## Desenvolvimento
 
-Este repositório contém as versões implantadas na máquina principal. Faça alterações primeiro aqui, valide os scripts, instale e teste. Não atualize automaticamente o repositório de configuração do MangoWC nem `quickshell-mango`: são projetos separados.
+Este repositório contém as versões implantadas na máquina principal. Faça alterações primeiro aqui, valide os scripts, instale e teste. Não atualize automaticamente a config.conf do MangoWC do [Minhas-Paradas](https://github.com/V0LtagE1z/Minhas-Paradas) nem [quickshell-mango](https://github.com/V0LtagE1z/quickshell-mango): são projetos separados.
 
-Ainda não há arquivo de licença. Adicione uma licença somente depois de escolher explicitamente como deseja distribuir o código.
+## Licença
+
+Ainda não há arquivo de licença.
