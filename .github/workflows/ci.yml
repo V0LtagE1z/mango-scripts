@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate scripts and tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Validate shell syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          for script in \
+            bin/gamemode-ppd-profile \
+            bin/mango-clonehero-session-watch \
+            bin/mango-game-session \
+            bin/mango-idle-manager \
+            bin/mango-idle-power \
+            bin/mango-screensaver \
+            tests/test-mango-clonehero-session-watch.sh
+          do
+            bash -n "$script"
+          done
+
+          sh -n install.sh
+
+      - name: Run Clone Hero session monitor tests
+        run: bash tests/test-mango-clonehero-session-watch.sh
+
+      - name: Validate Python syntax
+        run: python3 -m py_compile bin/mango-gamepad-activity.py
+
+      - name: Verify systemd user unit
+        run: |
+          install -D -m 755 bin/mango-clonehero-session-watch "$HOME/.local/bin/mango-clonehero-session-watch"
+          systemd-analyze verify systemd/user/mango-clonehero-session-watch.service
