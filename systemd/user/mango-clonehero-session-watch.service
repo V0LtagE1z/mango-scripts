@@ -1,0 +1,12 @@
+[Unit]
+Description=Mango Clone Hero GameMode and sleep-inhibitor monitor
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/mango-clonehero-session-watch
+Restart=on-failure
+RestartSec=5
+KillMode=control-group
+
+[Install]
+WantedBy=default.target

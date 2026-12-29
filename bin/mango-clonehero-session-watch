@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+GAME_EXE="${CLONEHERO_GAME_EXE:-${HOME:?HOME is not set}/Games/Clone Hero/clonehero}"
+GAME_COMM="${CLONEHERO_GAME_COMM:-clonehero}"
+PROC_ROOT="${CLONEHERO_PROC_ROOT:-/proc}"
+POLL_INTERVAL="${CLONEHERO_POLL_INTERVAL:-1}"
+EXIT_GRACE="${CLONEHERO_EXIT_GRACE:-5}"
+
+resolve_command() {
+    local override_name="$1" command_name="$2" resolved
+    resolved="${!override_name:-}"
+    if [[ -z "$resolved" ]]; then
+        resolved="$(command -v "$command_name" 2>/dev/null)" || {
+            printf '[mango-clonehero-session-watch] Comando obrigatório não encontrado: %s\n' "$command_name" >&2
+            exit 1
+        }
+    fi
+    printf '%s\n' "$resolved"
+}
+
+PGREP_BIN="$(resolve_command CLONEHERO_PGREP_BIN pgrep)" || exit 1
+READLINK_BIN="$(resolve_command CLONEHERO_READLINK_BIN readlink)" || exit 1
+GAMEMODED_BIN="$(resolve_command CLONEHERO_GAMEMODED_BIN gamemoded)" || exit 1
+SYSTEMD_INHIBIT_BIN="$(resolve_command CLONEHERO_SYSTEMD_INHIBIT_BIN systemd-inhibit)" || exit 1
+SLEEP_BIN="$(resolve_command CLONEHERO_SLEEP_BIN sleep)" || exit 1
+
+log() {
+    printf '[mango-clonehero-session-watch] %s\n' "$*"
+}
+
+if [[ ! -e "$GAME_EXE" ]]; then
+    log "Executável do Clone Hero não encontrado: $GAME_EXE"
+    exit 1
+fi
+GAME_EXE="$("$READLINK_BIN" -f -- "$GAME_EXE" 2>/dev/null)" || {
+    log "Não foi possível resolver o caminho do executável: $GAME_EXE"
+    exit 1
+}
+
+process_matches_game() {
+    local pid="$1" executable
+    [[ "$pid" =~ ^[0-9]+$ && -r "$PROC_ROOT/$pid/exe" ]] || return 1
+    executable=$("$READLINK_BIN" -f -- "$PROC_ROOT/$pid/exe" 2>/dev/null) || return 1
+    executable="${executable% (deleted)}"
+    [[ "$executable" == "$GAME_EXE" ]]
+}
+
+find_game_pids() {
+    local pid
+    while IFS= read -r pid; do
+        [[ -n "$pid" ]] || continue
+        if process_matches_game "$pid"; then
+            printf '%s\n' "$pid"
+        fi
+    done < <("$PGREP_BIN" -x "$GAME_COMM" 2>/dev/null || true)
+}
+
+gamemode_registered() {
+    local pid="$1" status
+    status=$("$GAMEMODED_BIN" --status="$pid" 2>&1) || status=""
+    [[ "$status" == *"[$pid] registered"* ]]
+}
+
+ensure_gamemode() {
+    local pid="$1" request_output
+
+    # Revalidate /proc immediately before using the PID. This avoids requesting
+    # GameMode for a process that exited or was replaced after discovery.
+    process_matches_game "$pid" || return 0
+    gamemode_registered "$pid" && return 0
+    # The PID can exit during the status query; validate it again before the
+    # toggle request so a recycled PID is not registered accidentally.
+    process_matches_game "$pid" || return 0
+
+    log "Solicitando GameMode para o PID $pid."
+    if ! request_output=$("$GAMEMODED_BIN" --request="$pid" 2>&1); then
+        log "Falha ao solicitar GameMode para $pid: ${request_output:-sem resposta}"
+        return 1
+    fi
+    [[ -n "$request_output" ]] && log "$request_output"
+
+    if gamemode_registered "$pid"; then
+        log "GameMode confirmado para o PID $pid."
+        return 0
+    fi
+
+    log "O GameMode ainda não confirmou o registro do PID $pid."
+    return 1
+}
+
+hold_session() {
+    local pids pid
+    while true; do
+        pids=$(find_game_pids)
+        if [[ -z "$pids" ]]; then
+            # Unity/launcher may briefly replace the game process. Keep the
+            # inhibitor for a short grace period and check again before exit.
+            "$SLEEP_BIN" "$EXIT_GRACE"
+            pids=$(find_game_pids)
+            if [[ -z "$pids" ]]; then
+                log "Clone Hero encerrado; liberando o bloqueio de suspensão."
+                return 0
+            fi
+        fi
+
+        while IFS= read -r pid; do
+            [[ -n "$pid" ]] || continue
+            ensure_gamemode "$pid" || true
+        done <<< "$pids"
+
+        "$SLEEP_BIN" "$POLL_INTERVAL"
+    done
+}
+
+case "${1:-watch}" in
+    --hold)
+        hold_session
+        ;;
+    --once)
+        if [[ -z "$(find_game_pids)" ]]; then
+            log "Clone Hero não está em execução."
+            exit 0
+        fi
+        exec "$SYSTEMD_INHIBIT_BIN" --what=sleep --mode=block --why="Clone Hero em execução" -- "$0" --hold
+        ;;
+    watch)
+        log "Monitor iniciado para: $GAME_EXE"
+        while true; do
+            if [[ -n "$(find_game_pids)" ]]; then
+                log "Clone Hero detectado; ativando monitoramento da sessão."
+                if ! "$SYSTEMD_INHIBIT_BIN" --what=sleep --mode=block --why="Clone Hero em execução" -- "$0" --hold; then
+                    log "systemd-inhibit terminou com erro; nova tentativa em 5 segundos."
+                    "$SLEEP_BIN" 5
+                fi
+            else
+                "$SLEEP_BIN" "$POLL_INTERVAL"
+            fi
+        done
+        ;;
+    *)
+        printf 'Uso: %s [--once|--hold]\n' "$0" >&2
+        exit 2
+        ;;
+esac
