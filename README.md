@@ -114,7 +114,9 @@ Pacotes/comandos usados em tempo de execução:
 - `ydotool` e a unidade de usuário `ydotool.service`
 - `gamemode` / `gamemoded`
 - `power-profiles-daemon` (`powerprofilesctl`)
-- `pgrep` e `readlink` (procps-ng e coreutils; monitor do Clone Hero)
+- `pgrep` (procps-ng; utilizado pelo `mango-idle-manager` para verificar se o `swaylock` já está ativo e pelo monitor do Clone Hero para localizar processos).
+- `readlink` (coreutils; utilizado pelo monitor do Clone Hero para verificar o caminho real do executável).
+- `swaylock` (bloqueio automático da sessão pelo `mango-idle-manager`).
 - `python` e `python-evdev`
 - `mpv` (vídeo do protetor de tela)
 - `flock` (util-linux)
